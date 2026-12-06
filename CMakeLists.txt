@@ -20,7 +20,9 @@ add_executable(${PROJECT_NAME}
     src/main.cpp
     drivers/tact_switch.cpp
     drivers/analog_stick.cpp
+    core/input_manager.cpp
 )
+
 
 target_include_directories(${PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/include

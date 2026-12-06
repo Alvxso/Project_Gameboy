@@ -1,81 +1,75 @@
 #include <cstdio>
 
-#include "hardware/adc.h"
-
 #include "pico/stdlib.h"
 #include "pico/time.h"
 
-#include "analog_stick.hpp"
-#include "tact_switch.hpp"
+#include "input_manager.hpp"
 
 int main() {
     stdio_init_all();
 
-    // Konfiguracja gałki analogowej: VRx = GPIO 40, VRy = GPIO 41
-    gb::drivers::AnalogStick stick({
-        .pinX = 40,
-        .pinY = 41,
-        .invertX = false,
-        .invertY = true,
-    });
+    gb::core::InputManager::Config inputCfg{};
+    inputCfg.stick.pinX = 40;
+    inputCfg.stick.pinY = 41;
+    inputCfg.stick.invertX = false;
+    inputCfg.stick.invertY = true;
 
-    // Konfiguracja przycisku w gałce: SW = GPIO 8 (zwierany do GND)
-    gb::drivers::TactSwitch stickButton({
-        .pin = 8,
-        .activeLow = true,
-    });
+    // Komplet przycisków IO2..IO8 (IO8 = SW na gałce analogowej)
+    inputCfg.pinA      = 2;
+    inputCfg.pinB      = 3;
+    inputCfg.pinSelect = 4;
+    inputCfg.pinStart  = 5;
+    inputCfg.pinAux1   = 6;
+    inputCfg.pinAux2   = 7;
+    inputCfg.pinMenu   = 8;
 
-    // Krótka pauza na start USB, żeby nie przegapić komunikatu o ewentualnym błędzie
-   // Płytka czeka, aż klikniesz "Start Monitoring" w VS Code
+    gb::core::InputManager input(inputCfg);
+
     while (!stdio_usb_connected()) {
         sleep_ms(100);
     }
     sleep_ms(200);
-    std::printf("START! ADC_BASE_PIN = %d\n", ADC_BASE_PIN);
 
-
-    if (!stick.init()) {
-        std::printf("BLAD: stick.init() nie powiodlo sie! Sprawdz PICO_RP2350A=0 w CMakeLists.txt\n");
+    if (!input.init()) {
+        std::printf("BLAD: Inicjalizacja InputManager nie powiodla sie!\n");
     } else {
-        std::printf("OK: Gałka analogowa zainicjalizowana (GPIO 40, 41)\n");
+        std::printf("OK: InputManager gotowy (Gałka 40/41 + przyciski IO2..IO8)\n");
     }
 
-    if (!stickButton.init()) {
-        std::printf("BLAD: stickButton.init() nie powiodlo sie!\n");
-    } else {
-        std::printf("OK: Przycisk SW zainicjalizowany (GPIO 8)\n");
-    }
-
-    uint32_t lastPrintMs = 0;
+    uint8_t lastMask = 0xFF;
 
     while (true) {
-        stick.update();
-        stickButton.update();
+        input.update();
 
-        // Zdarzenia przycisku SW w gałce
-        if (stickButton.justPressed()) {
-            std::printf("[SW] PRESSED\n");
+        // Przyciski funkcyjne i systemowe (IO6, IO7, IO8)
+        if (input.wasButtonJustPressed(gb::core::ButtonId::Aux1)) {
+            std::printf("[IO6] AUX1 (np. Glosnosc - / Save)\n");
         }
-        if (stickButton.justLongPressed()) {
-            std::printf("[SW] LONG PRESS\n");
+        if (input.wasButtonJustPressed(gb::core::ButtonId::Aux2)) {
+            std::printf("[IO7] AUX2 (np. Glosnosc + / Load)\n");
         }
-        if (stickButton.justReleased()) {
-            std::printf("[SW] RELEASED\n");
+        if (input.wasButtonJustPressed(gb::core::ButtonId::Menu)) {
+            std::printf("[IO8] MENU (SW na galce)\n");
+        }
+        if (input.wasButtonLongPressed(gb::core::ButtonId::Menu)) {
+            std::printf("[IO8] MENU LONG PRESS -> Powrot do wyboru ROM\n");
         }
 
-        // Wypisywanie pozycji gałki co 150 ms (nieblokujące, bez sleep_ms)
-        const uint32_t nowMs = to_ms_since_boot(get_absolute_time());
-        if ((nowMs - lastPrintMs) >= 150) {
-            lastPrintMs = nowMs;
-            const auto dpad = stick.dpad();
-
-            std::printf("X:%4d  Y:%4d | D-Pad: %c%c%c%c\n",
-                        stick.x(),
-                        stick.y(),
-                        dpad.up ? 'U' : '-',
-                        dpad.down ? 'D' : '-',
-                        dpad.left ? 'L' : '-',
-                        dpad.right ? 'R' : '-');
+        // Maska 8-bitowa dla emulatora Walnut (D-Pad + A/B/Select/Start)
+        const uint8_t mask = input.joypadMask();
+        if (mask != lastMask) {
+            lastMask = mask;
+            std::printf("Mask: 0x%02X (Walnut: 0x%02X) | U:%d D:%d L:%d R:%d | A:%d B:%d SEL:%d STA:%d\n",
+                        mask,
+                        input.walnutJoypadByte(),
+                        (mask & gb::core::JoypadBit::kUp) ? 1 : 0,
+                        (mask & gb::core::JoypadBit::kDown) ? 1 : 0,
+                        (mask & gb::core::JoypadBit::kLeft) ? 1 : 0,
+                        (mask & gb::core::JoypadBit::kRight) ? 1 : 0,
+                        (mask & gb::core::JoypadBit::kA) ? 1 : 0,
+                        (mask & gb::core::JoypadBit::kB) ? 1 : 0,
+                        (mask & gb::core::JoypadBit::kSelect) ? 1 : 0,
+                        (mask & gb::core::JoypadBit::kStart) ? 1 : 0);
         }
     }
 }
