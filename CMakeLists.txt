@@ -16,12 +16,17 @@ set(CMAKE_CXX_STANDARD 17)
 pico_sdk_init()
 
 
+
+
 add_executable(${PROJECT_NAME}
     src/main.cpp
     drivers/tact_switch.cpp
     drivers/analog_stick.cpp
+    drivers/spi_bus.cpp
+    drivers/fpga_pad.cpp
     core/input_manager.cpp
 )
+
 
 
 target_include_directories(${PROJECT_NAME} PRIVATE
@@ -34,7 +39,10 @@ target_link_libraries(${PROJECT_NAME}
     pico_stdlib
     hardware_gpio
     hardware_adc
+    hardware_spi
+    hardware_dma
 )
+
 
 
 
