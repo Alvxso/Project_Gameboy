@@ -1,30 +1,19 @@
-#include "spi_bus.hpp"
-#include "fpga_pad.hpp"
-#include "pico/time.h"
+#include "pico/stdlib.h"
+#include "haptic_motor.hpp"
 
-// Wewnątrz main() (inicjalizacja):
-gb::drivers::SpiBus::Config padSpiCfg{};
-padSpiCfg.instance = spi1;
-padSpiCfg.pinSck = 14;
-padSpiCfg.pinMosi = 15;
-padSpiCfg.pinMiso = 12;
-padSpiCfg.baudrateHz = 1'000'000;
-padSpiCfg.mode = gb::drivers::SpiMode::Mode0;
-padSpiCfg.enableDmaTx = false;
+int main() {
+    stdio_init_all();
 
-gb::drivers::SpiBus padSpi(padSpiCfg);
-padSpi.init();
+    gb::drivers::HapticMotor motor(0);
+    motor.init();
 
-gb::drivers::FpgaPad::Config padCfg{};
-padCfg.csPin = 13;
-padCfg.pollIntervalUs = 2'000; // 500 Hz
+    while (true) {
+        motor.setPower(100); 
+        sleep_ms(500);      
 
-gb::drivers::FpgaPad fpgaPad(padSpi, padCfg);
-fpgaPad.init();
+        motor.stop();       
+        sleep_ms(1000);     
+    }
 
-// W pętli głównej:
-const uint64_t nowUs = time_us_64();
-fpgaPad.update(nowUs);
-
-// Ostateczna maska dla emulatora (lokalne przyciski + pad FPGA działają równolegle):
-const uint8_t combinedMask = inputManager.getMask() | fpgaPad.buttonMask();
+    return 0;
+}
