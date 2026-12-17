@@ -1,30 +1,73 @@
-#include "spi_bus.hpp"
-#include "fpga_pad.hpp"
+#include <cstdio>
+
+#include "pico/stdlib.h"
 #include "pico/time.h"
 
-// Wewnątrz main() (inicjalizacja):
-gb::drivers::SpiBus::Config padSpiCfg{};
-padSpiCfg.instance = spi1;
-padSpiCfg.pinSck = 14;
-padSpiCfg.pinMosi = 15;
-padSpiCfg.pinMiso = 12;
-padSpiCfg.baudrateHz = 1'000'000;
-padSpiCfg.mode = gb::drivers::SpiMode::Mode0;
-padSpiCfg.enableDmaTx = false;
+#include "display.hpp"
+#include "spi_bus.hpp"
 
-gb::drivers::SpiBus padSpi(padSpiCfg);
-padSpi.init();
+int main() {
+    stdio_init_all();
 
-gb::drivers::FpgaPad::Config padCfg{};
-padCfg.csPin = 13;
-padCfg.pollIntervalUs = 2'000; // 500 Hz
+    gb::drivers::SpiBus::Config dispSpiCfg{};
+    dispSpiCfg.instance = spi1;          // IO30 i IO31 należą do SPI1
+    dispSpiCfg.pinSck = 30;              // CLK -> IO30
+    dispSpiCfg.pinMosi = 31;             // DIN -> IO31
+    dispSpiCfg.pinMiso = gb::drivers::SpiBus::kUnusedPin;
+    dispSpiCfg.baudrateHz = 20'000'000;  // Bezpieczne 20 MHz na start (później można podnieść do 30-40 MHz)
+    dispSpiCfg.mode = gb::drivers::SpiMode::Mode0;
+    dispSpiCfg.enableDmaTx = true;
 
-gb::drivers::FpgaPad fpgaPad(padSpi, padCfg);
-fpgaPad.init();
+    gb::drivers::SpiBus dispSpi(dispSpiCfg);
+    dispSpi.init();
 
-// W pętli głównej:
-const uint64_t nowUs = time_us_64();
-fpgaPad.update(nowUs);
+    gb::drivers::Ili9341Display::Config dispCfg{};
+    dispCfg.pinCs = gb::drivers::SpiBus::kUnusedPin; // CS zwarty na stałe do GND
+    dispCfg.pinDc = 32;                              // DC  -> IO32
+    dispCfg.pinRst = 33;                             // RST -> IO33
+    dispCfg.pinBl = 34;                              // BL  -> IO34 (PWM9 A)
+    dispCfg.rotation = gb::drivers::Ili9341Display::Rotation::Landscape90;
 
-// Ostateczna maska dla emulatora (lokalne przyciski + pad FPGA działają równolegle):
-const uint8_t combinedMask = inputManager.getMask() | fpgaPad.buttonMask();
+    gb::drivers::Ili9341Display display(dispSpi, dispCfg);
+    display.init();
+
+
+    // Tło "obudowy" Game Boya (ciemny granat)
+    display.fillScreen(gb::drivers::Ili9341Display::toRgb565Be(15, 20, 35));
+
+    // Statyczny bufor testowy 160x144 (rozdzielczość Game Boya = 46 KB w RAM)
+    static uint16_t gbFrame[160 * 144];
+    const uint16_t gbGreen = gb::drivers::Ili9341Display::toRgb565Be(155, 188, 15);
+    const uint16_t gbDark  = gb::drivers::Ili9341Display::toRgb565Be(15, 56, 15);
+
+    for (uint16_t y = 0; y < 144; ++y) {
+        for (uint16_t x = 0; x < 160; ++x) {
+            const bool border = (x < 4 || x >= 156 || y < 4 || y >= 140);
+            gbFrame[y * 160 + x] = border ? gbDark : gbGreen;
+        }
+    }
+
+    // Wyśrodkowane okno 160x144 na ekranie 320x240 -> (80, 48)
+    display.drawBitmapDma(80, 48, 160, 144, gbFrame);
+    display.waitIdle();
+
+    uint8_t brightness = 100;
+    int8_t step = -2;
+    uint32_t lastFadeMs = to_ms_since_boot(get_absolute_time());
+
+    while (true) {
+        display.pollTransfer();
+
+        const uint32_t nowMs = to_ms_since_boot(get_absolute_time());
+        if ((nowMs - lastFadeMs) >= 30) {
+            lastFadeMs = nowMs;
+            brightness = static_cast<uint8_t>(brightness + step);
+            if (brightness <= 20 || brightness >= 100) {
+                step = static_cast<int8_t>(-step);
+            }
+            display.setBacklight(brightness);
+        }
+    }
+
+    return 0;
+}

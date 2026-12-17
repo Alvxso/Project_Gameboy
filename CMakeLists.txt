@@ -24,8 +24,11 @@ add_executable(${PROJECT_NAME}
     drivers/analog_stick.cpp
     drivers/spi_bus.cpp
     drivers/fpga_pad.cpp
+    drivers/haptic_motor.cpp
+    drivers/display.cpp
     core/input_manager.cpp
 )
+
 
 
 
@@ -41,6 +44,7 @@ target_link_libraries(${PROJECT_NAME}
     hardware_adc
     hardware_spi
     hardware_dma
+    hardware_pwm
 )
 
 
