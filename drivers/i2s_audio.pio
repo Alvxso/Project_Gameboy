@@ -1,0 +1,25 @@
+.program i2s_out
+.side_set 2
+
+; Mapowanie pinów side-set:
+;   bit 0 = BCLK  (IO10)
+;   bit 1 = LRCLK (IO11 = pinBclk + 1)
+;
+; Autopull 32 bity, shift LEFT (MSB first):
+;   [31:16] = kanał Lewy (16-bit signed PCM)
+;   [15:0]  = kanał Prawy (16-bit signed PCM)
+; Zgodnie ze standardem Philips I2S, LRCLK zmienia stan 1 takt BCLK przed MSB.
+
+.wrap_target
+public entry_point:
+    set x, 14          side 0b01 ; BCLK=1, LRC=0 (zatrzask LSB kanału Prawego)
+bitloop_l:
+    out pins, 1        side 0b00 ; BCLK=0, LRC=0 (wystawienie bitów 15..1 Lewego)
+    jmp x-- bitloop_l  side 0b01 ; BCLK=1, LRC=0 (MAX98357 próbkuje bit)
+    out pins, 1        side 0b10 ; BCLK=0, LRC=1 (LSB Lewego + zmiana LRC na Prawy)
+    set x, 14          side 0b11 ; BCLK=1, LRC=1 (zatrzask LSB Lewego)
+bitloop_r:
+    out pins, 1        side 0b10 ; BCLK=0, LRC=1 (wystawienie bitów 15..1 Prawego)
+    jmp x-- bitloop_r  side 0b11 ; BCLK=1, LRC=1 (MAX98357 próbkuje bit)
+    out pins, 1        side 0b00 ; BCLK=0, LRC=0 (LSB Prawego + zmiana LRC na Lewy)
+.wrap
